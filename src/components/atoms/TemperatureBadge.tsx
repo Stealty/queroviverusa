@@ -1,15 +1,18 @@
 import Chip from '@mui/material/Chip';
-import type { LeadTemperature } from '@/types';
-import { getTemperatureColor, getTemperatureLabel } from '@/lib/utils';
+
+const TEMP_MAP: Record<string, { color: string; label: string }> = {
+  hot: { color: '#ef4444', label: '🔥 Quente' },
+  warm: { color: '#f59e0b', label: '🌡️ Morno' },
+  cold: { color: '#3b82f6', label: '❄️ Frio' },
+};
 
 interface TemperatureBadgeProps {
-  temperature: LeadTemperature | null;
+  temperature: string | null;
   size?: 'small' | 'medium';
 }
 
 export function TemperatureBadge({ temperature, size = 'small' }: TemperatureBadgeProps) {
-  const color = getTemperatureColor(temperature);
-  const label = getTemperatureLabel(temperature);
+  const { color, label } = TEMP_MAP[temperature ?? ''] ?? { color: '#6b7280', label: 'N/A' };
 
   return (
     <Chip

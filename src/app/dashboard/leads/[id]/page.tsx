@@ -7,39 +7,60 @@ import Card from '@mui/material/Card';
 import CardContent from '@mui/material/CardContent';
 import Typography from '@mui/material/Typography';
 import Grid from '@mui/material/Grid2';
-import Divider from '@mui/material/Divider';
-import Skeleton from '@mui/material/Skeleton';
-import IconButton from '@mui/material/IconButton';
 import Chip from '@mui/material/Chip';
 import Avatar from '@mui/material/Avatar';
+import Skeleton from '@mui/material/Skeleton';
+import IconButton from '@mui/material/IconButton';
+import Button from '@mui/material/Button';
+import MenuItem from '@mui/material/MenuItem';
+import TextField from '@mui/material/TextField';
+import LinearProgress from '@mui/material/LinearProgress';
+import Divider from '@mui/material/Divider';
+import Tooltip from '@mui/material/Tooltip';
+import Snackbar from '@mui/material/Snackbar';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import PhoneIcon from '@mui/icons-material/Phone';
 import EmailIcon from '@mui/icons-material/Email';
-import LocationOnIcon from '@mui/icons-material/LocationOn';
-import AttachMoneyIcon from '@mui/icons-material/AttachMoney';
-import AccessTimeIcon from '@mui/icons-material/AccessTime';
 import HomeIcon from '@mui/icons-material/Home';
-import SmartToyIcon from '@mui/icons-material/SmartToy';
-import TaskAltIcon from '@mui/icons-material/TaskAlt';
+import OpenInNewIcon from '@mui/icons-material/OpenInNew';
+import EditNoteIcon from '@mui/icons-material/EditNote';
+import SaveIcon from '@mui/icons-material/Save';
 
 import { DashboardLayout } from '@/components/templates/DashboardLayout';
-import { StatusBadge } from '@/components/atoms/StatusBadge';
-import { TemperatureBadge } from '@/components/atoms/TemperatureBadge';
 import { ScoreGauge } from '@/components/atoms/ScoreGauge';
-import { getLeadById } from '@/services/leads';
-import type { Lead } from '@/types';
-import { formatDate, getPriorityLabel, getPriorityColor } from '@/lib/utils';
+import { getSubmissionById, updateSubmissionStatus } from '@/services/submissionService';
+import { getFormConfigById } from '@/services/formService';
+import type { LeadSubmission, LeadStatus, FormConfig } from '@/types';
+import { formatDate, formatRelativeDate, getLeadStatusLabel, getLeadStatusColor, getScoreColor } from '@/lib/utils';
 
-function InfoRow({ icon: Icon, label, value }: { icon: React.ElementType; label: string; value: string | null | undefined }) {
+const STATUS_OPTIONS: { value: LeadStatus; label: string }[] = [
+  { value: 'new', label: 'Novo' },
+  { value: 'contacted', label: 'Contatado' },
+  { value: 'converted', label: 'Convertido' },
+  { value: 'lost', label: 'Perdido' },
+];
+
+function InfoRow({ icon: Icon, label, value, href }: {
+  icon: React.ElementType;
+  label: string;
+  value: string | null | undefined;
+  href?: string;
+}) {
   if (!value) return null;
   return (
     <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'flex-start', mb: 1.5 }}>
-      <Box sx={{ width: 32, height: 32, borderRadius: 1, backgroundColor: 'rgba(59,130,246,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, mt: 0.25 }}>
+      <Box sx={{ width: 32, height: 32, borderRadius: 1, backgroundColor: 'rgba(59,130,246,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
         <Icon sx={{ fontSize: 16, color: '#3b82f6' }} />
       </Box>
       <Box>
         <Typography variant="caption" sx={{ color: '#64748b', display: 'block', mb: 0.25 }}>{label}</Typography>
-        <Typography variant="body2" sx={{ color: '#f1f5f9', fontWeight: 500 }}>{value}</Typography>
+        {href ? (
+          <a href={href} target="_blank" rel="noopener noreferrer" style={{ color: '#60a5fa', fontSize: '0.875rem', fontWeight: 500, textDecoration: 'none' }}>
+            {value} <OpenInNewIcon sx={{ fontSize: 12, verticalAlign: 'middle' }} />
+          </a>
+        ) : (
+          <Typography variant="body2" sx={{ color: '#f1f5f9', fontWeight: 500 }}>{value}</Typography>
+        )}
       </Box>
     </Box>
   );
@@ -48,31 +69,71 @@ function InfoRow({ icon: Icon, label, value }: { icon: React.ElementType; label:
 export default function LeadDetailPage() {
   const params = useParams();
   const router = useRouter();
-  const [lead, setLead] = useState<Lead | null>(null);
+
+  const [lead, setLead] = useState<LeadSubmission | null>(null);
+  const [formConfig, setFormConfig] = useState<FormConfig | null>(null);
   const [loading, setLoading] = useState(true);
+  const [status, setStatus] = useState<LeadStatus>('new');
+  const [notes, setNotes] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [snack, setSnack] = useState('');
 
   useEffect(() => {
-    if (params.id) {
-      getLeadById(params.id as string).then((data) => {
+    if (!params.id) return;
+    getSubmissionById(params.id as string).then(async (data) => {
+      if (data) {
         setLead(data);
-        setLoading(false);
-      });
-    }
+        setStatus(data.status);
+        setNotes(data.notes ?? '');
+        if (data.form_config_id) {
+          const config = await getFormConfigById(data.form_config_id);
+          setFormConfig(config);
+        }
+      }
+      setLoading(false);
+    });
   }, [params.id]);
 
+  const handleSave = async () => {
+    if (!lead) return;
+    setSaving(true);
+    try {
+      await updateSubmissionStatus(lead.id, status, notes);
+      setSnack('Salvo com sucesso!');
+    } catch {
+      setSnack('Erro ao salvar');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const getAnswerLabel = (questionKey: string, value: string): string => {
+    if (!formConfig?.questions) return value;
+    const q = formConfig.questions.find((q) => q.question_key === questionKey);
+    if (!q) return value;
+    const opt = q.options.find((o) => o.value === value);
+    return opt ? `${opt.emoji ?? ''} ${opt.label}`.trim() : value;
+  };
+
+  const getQuestionLabel = (key: string): string => {
+    if (!formConfig?.questions) return key;
+    return formConfig.questions.find((q) => q.question_key === key)?.question_text ?? key;
+  };
+
   return (
-    <DashboardLayout title="Detalhe do Lead" subtitle="Informações completas e recomendações">
-      <Box sx={{ maxWidth: 900, mx: 'auto' }}>
+    <DashboardLayout title="Detalhe do Lead" subtitle="Análise completa e gestão do lead">
+      <Box sx={{ maxWidth: 960, mx: 'auto' }}>
+        {/* Back */}
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2.5 }}>
           <IconButton onClick={() => router.back()} size="small" sx={{ color: '#64748b', '&:hover': { color: '#3b82f6' } }}>
             <ArrowBackIcon fontSize="small" />
           </IconButton>
-          <Typography variant="body2" sx={{ color: '#64748b' }}>Voltar para lista</Typography>
+          <Typography variant="body2" sx={{ color: '#64748b' }}>Voltar para leads</Typography>
         </Box>
 
         {loading ? (
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-            {Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} variant="rounded" height={160} sx={{ bgcolor: '#1a2236' }} />)}
+            {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} variant="rounded" height={150} sx={{ bgcolor: '#1a2236' }} />)}
           </Box>
         ) : !lead ? (
           <Box sx={{ textAlign: 'center', py: 8 }}>
@@ -86,129 +147,170 @@ export default function LeadDetailPage() {
                 <CardContent sx={{ p: 3 }}>
                   <Box sx={{ display: 'flex', gap: 2.5, alignItems: 'flex-start', flexWrap: 'wrap' }}>
                     <Avatar sx={{ width: 60, height: 60, background: 'linear-gradient(135deg, #1d4ed8, #3b82f6)', fontSize: '1.4rem', fontWeight: 700 }}>
-                      {lead.lead_name?.slice(0, 2).toUpperCase() ?? '??'}
+                      {(lead.lead_name ?? '?').slice(0, 2).toUpperCase()}
                     </Avatar>
                     <Box sx={{ flex: 1, minWidth: 0 }}>
                       <Typography variant="h5" sx={{ color: '#f1f5f9', fontWeight: 700, mb: 0.5 }}>
-                        {lead.lead_name}
+                        {lead.lead_name ?? 'Lead Anônimo'}
                       </Typography>
                       <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
-                        <TemperatureBadge temperature={lead.temperature} size="medium" />
-                        <StatusBadge status={lead.status} size="medium" />
-                        {lead.priority_flag && (
-                          <Chip
-                            label={getPriorityLabel(lead.priority_flag)}
-                            size="small"
-                            sx={{ color: getPriorityColor(lead.priority_flag), backgroundColor: `${getPriorityColor(lead.priority_flag)}18`, border: `1px solid ${getPriorityColor(lead.priority_flag)}33`, fontWeight: 600 }}
-                          />
-                        )}
+                        <Chip
+                          label={lead.qualified ? '✓ Qualificado' : '✗ Desqualificado'}
+                          size="small"
+                          sx={{
+                            backgroundColor: lead.qualified ? 'rgba(34,197,94,0.15)' : 'rgba(239,68,68,0.15)',
+                            color: lead.qualified ? '#22c55e' : '#ef4444',
+                            fontWeight: 700, border: `1px solid ${lead.qualified ? 'rgba(34,197,94,0.3)' : 'rgba(239,68,68,0.3)'}`,
+                          }}
+                        />
+                        <Chip
+                          label={getLeadStatusLabel(lead.status)}
+                          size="small"
+                          sx={{ backgroundColor: `${getLeadStatusColor(lead.status)}18`, color: getLeadStatusColor(lead.status), border: `1px solid ${getLeadStatusColor(lead.status)}33`, fontWeight: 600 }}
+                        />
+                        <Typography variant="caption" sx={{ color: '#475569' }}>
+                          Agente: <strong style={{ color: '#64748b' }}>{lead.agent_id}</strong>
+                          {' · '}Enviado {formatRelativeDate(lead.created_at)}
+                        </Typography>
                       </Box>
-                      <Typography variant="caption" sx={{ color: '#475569', mt: 0.75, display: 'block' }}>
-                        Recebido em {formatDate(lead.received_at ?? lead.created_at)}
-                      </Typography>
                     </Box>
-                    <Box sx={{ textAlign: 'center' }}>
+                    <Box sx={{ textAlign: 'center', flexShrink: 0 }}>
                       <ScoreGauge score={lead.score} size="md" />
                       <Typography variant="caption" sx={{ color: '#64748b', mt: 0.5, display: 'block' }}>Score</Typography>
                     </Box>
+                  </Box>
+
+                  {/* Score bar */}
+                  <Box sx={{ mt: 2, pt: 2, borderTop: '1px solid rgba(59,130,246,0.08)' }}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.75 }}>
+                      <Typography variant="caption" sx={{ color: '#64748b' }}>Score de qualificação</Typography>
+                      <Typography variant="caption" sx={{ color: getScoreColor(lead.score), fontWeight: 700 }}>
+                        {lead.score}/100
+                        {formConfig && ` (mínimo: ${formConfig.qualified_threshold})`}
+                      </Typography>
+                    </Box>
+                    <LinearProgress
+                      variant="determinate"
+                      value={lead.score}
+                      sx={{
+                        height: 8, borderRadius: 5,
+                        backgroundColor: 'rgba(100,116,139,0.15)',
+                        '& .MuiLinearProgress-bar': {
+                          background: lead.qualified
+                            ? 'linear-gradient(90deg, #16a34a, #22c55e)'
+                            : 'linear-gradient(90deg, #b91c1c, #ef4444)',
+                          borderRadius: 5,
+                        },
+                      }}
+                    />
                   </Box>
                 </CardContent>
               </Card>
             </Grid>
 
             {/* Contact Info */}
-            <Grid size={{ xs: 12, md: 6 }}>
+            <Grid size={{ xs: 12, md: 5 }}>
               <Card sx={{ height: '100%' }}>
                 <CardContent>
-                  <Typography variant="subtitle2" sx={{ color: '#94a3b8', mb: 2, fontWeight: 600 }}>Contato & Localização</Typography>
-                  <InfoRow icon={PhoneIcon} label="Telefone" value={lead.lead_phone} />
-                  <InfoRow icon={EmailIcon} label="E-mail" value={lead.lead_email} />
-                  <InfoRow icon={LocationOnIcon} label="País" value={lead.lead_country} />
-                  <InfoRow icon={LocationOnIcon} label="Interesse de localização" value={lead.location_interest} />
-                  {lead.language && (
-                    <Box sx={{ mt: 1 }}>
-                      <Typography variant="caption" sx={{ color: '#64748b' }}>Idioma</Typography>
-                      <Box sx={{ mt: 0.5 }}>
-                        <Chip label={lead.language} size="small" sx={{ backgroundColor: 'rgba(59,130,246,0.1)', color: '#60a5fa', border: '1px solid rgba(59,130,246,0.2)' }} />
-                      </Box>
-                    </Box>
+                  <Typography variant="subtitle2" sx={{ color: '#94a3b8', mb: 2, fontWeight: 600 }}>Contato</Typography>
+                  <InfoRow icon={PhoneIcon} label="Telefone" value={lead.lead_phone} href={lead.lead_phone ? `tel:${lead.lead_phone}` : undefined} />
+                  <InfoRow icon={EmailIcon} label="E-mail" value={lead.lead_email} href={lead.lead_email ? `mailto:${lead.lead_email}` : undefined} />
+                  {lead.property_url && (
+                    <InfoRow icon={HomeIcon} label="Imóvel de interesse" value="Ver imóvel" href={lead.property_url} />
                   )}
                 </CardContent>
               </Card>
             </Grid>
 
-            {/* Financial Info */}
-            <Grid size={{ xs: 12, md: 6 }}>
+            {/* Status Management */}
+            <Grid size={{ xs: 12, md: 7 }}>
               <Card sx={{ height: '100%' }}>
                 <CardContent>
-                  <Typography variant="subtitle2" sx={{ color: '#94a3b8', mb: 2, fontWeight: 600 }}>Perfil de Investimento</Typography>
-                  <InfoRow icon={AttachMoneyIcon} label="Orçamento informado" value={lead.lead_budget_raw} />
-                  <InfoRow icon={AttachMoneyIcon} label="Orçamento detectado" value={lead.budget_detected} />
-                  <InfoRow icon={HomeIcon} label="Tipo de investimento" value={lead.investment_type} />
-                  <InfoRow icon={AccessTimeIcon} label="Prazo" value={lead.lead_timeline_raw} />
-                  <InfoRow icon={AccessTimeIcon} label="Urgência" value={lead.urgency} />
-                  <InfoRow icon={LocationOnIcon} label="Fonte" value={lead.lead_source} />
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
+                    <EditNoteIcon sx={{ fontSize: 18, color: '#64748b' }} />
+                    <Typography variant="subtitle2" sx={{ color: '#94a3b8', fontWeight: 600 }}>Gestão do Lead</Typography>
+                  </Box>
+                  <TextField
+                    select fullWidth size="small"
+                    label="Status"
+                    value={status}
+                    onChange={(e) => setStatus(e.target.value as LeadStatus)}
+                    sx={{ mb: 2 }}
+                  >
+                    {STATUS_OPTIONS.map((o) => (
+                      <MenuItem key={o.value} value={o.value}>{o.label}</MenuItem>
+                    ))}
+                  </TextField>
+                  <TextField
+                    fullWidth multiline rows={3} size="small"
+                    label="Notas internas"
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="Anotações sobre este lead..."
+                    sx={{ mb: 2 }}
+                  />
+                  <Button
+                    variant="contained"
+                    size="small"
+                    startIcon={<SaveIcon />}
+                    onClick={handleSave}
+                    disabled={saving}
+                    sx={{ textTransform: 'none' }}
+                  >
+                    {saving ? 'Salvando...' : 'Salvar alterações'}
+                  </Button>
                 </CardContent>
               </Card>
             </Grid>
 
-            {/* Message */}
-            {lead.lead_message && (
+            {/* Answers */}
+            {Object.keys(lead.answers).length > 0 && (
               <Grid size={12}>
                 <Card>
                   <CardContent>
-                    <Typography variant="subtitle2" sx={{ color: '#94a3b8', mb: 1.5, fontWeight: 600 }}>Mensagem do Lead</Typography>
-                    <Box sx={{ backgroundColor: 'rgba(59,130,246,0.05)', borderRadius: 1.5, p: 2, border: '1px solid rgba(59,130,246,0.1)' }}>
-                      <Typography variant="body2" sx={{ color: '#cbd5e1', lineHeight: 1.7 }}>
-                        &ldquo;{lead.lead_message}&rdquo;
-                      </Typography>
-                    </Box>
-                  </CardContent>
-                </Card>
-              </Grid>
-            )}
-
-            {/* AI Summary */}
-            {lead.ai_summary && (
-              <Grid size={{ xs: 12, md: 6 }}>
-                <Card sx={{ height: '100%' }}>
-                  <CardContent>
-                    <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', mb: 1.5 }}>
-                      <SmartToyIcon sx={{ fontSize: 16, color: '#8b5cf6' }} />
-                      <Typography variant="subtitle2" sx={{ color: '#94a3b8', fontWeight: 600 }}>Análise IA</Typography>
-                    </Box>
-                    <Typography variant="body2" sx={{ color: '#cbd5e1', lineHeight: 1.7, fontSize: '0.85rem' }}>
-                      {lead.ai_summary}
+                    <Typography variant="subtitle2" sx={{ color: '#94a3b8', mb: 2, fontWeight: 600 }}>
+                      Respostas do Formulário
                     </Typography>
-                  </CardContent>
-                </Card>
-              </Grid>
-            )}
-
-            {/* Next Action */}
-            {lead.next_action && (
-              <Grid size={{ xs: 12, md: lead.ai_summary ? 6 : 12 }}>
-                <Card sx={{ height: '100%', border: '1px solid rgba(34,197,94,0.2)' }}>
-                  <CardContent>
-                    <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', mb: 1.5 }}>
-                      <TaskAltIcon sx={{ fontSize: 16, color: '#22c55e' }} />
-                      <Typography variant="subtitle2" sx={{ color: '#94a3b8', fontWeight: 600 }}>Próxima Ação Recomendada</Typography>
-                    </Box>
-                    <Typography variant="body2" sx={{ color: '#cbd5e1', lineHeight: 1.7, fontSize: '0.85rem' }}>
-                      {lead.next_action}
-                    </Typography>
-                  </CardContent>
-                </Card>
-              </Grid>
-            )}
-
-            {/* Notes */}
-            {lead.notes && (
-              <Grid size={12}>
-                <Card>
-                  <CardContent>
-                    <Typography variant="subtitle2" sx={{ color: '#94a3b8', mb: 1.5, fontWeight: 600 }}>Notas</Typography>
-                    <Typography variant="body2" sx={{ color: '#94a3b8' }}>{lead.notes}</Typography>
+                    <Grid container spacing={1.5}>
+                      {Object.entries(lead.answers).map(([key, value]) => {
+                        const q = formConfig?.questions?.find((q) => q.question_key === key);
+                        const opt = q?.options.find((o) => o.value === value);
+                        return (
+                          <Grid key={key} size={{ xs: 12, sm: 6, md: 4 }}>
+                            <Box
+                              sx={{
+                                backgroundColor: 'rgba(59,130,246,0.04)',
+                                border: '1px solid rgba(59,130,246,0.1)',
+                                borderRadius: 1.5, p: 1.5,
+                              }}
+                            >
+                              <Typography variant="caption" sx={{ color: '#475569', display: 'block', mb: 0.5, lineHeight: 1.3 }}>
+                                {getQuestionLabel(key)}
+                              </Typography>
+                              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                <Typography variant="body2" sx={{ color: '#f1f5f9', fontWeight: 600 }}>
+                                  {getAnswerLabel(key, value)}
+                                </Typography>
+                                {opt && (
+                                  <Tooltip title={`Score: +${opt.score} pts`}>
+                                    <Chip
+                                      label={`+${opt.score}`}
+                                      size="small"
+                                      sx={{
+                                        height: 18, fontSize: '0.6rem',
+                                        backgroundColor: opt.score >= 10 ? 'rgba(34,197,94,0.15)' : opt.score >= 5 ? 'rgba(245,158,11,0.15)' : 'rgba(239,68,68,0.15)',
+                                        color: opt.score >= 10 ? '#22c55e' : opt.score >= 5 ? '#f59e0b' : '#ef4444',
+                                        '& .MuiChip-label': { px: 0.75 },
+                                      }}
+                                    />
+                                  </Tooltip>
+                                )}
+                              </Box>
+                            </Box>
+                          </Grid>
+                        );
+                      })}
+                    </Grid>
                   </CardContent>
                 </Card>
               </Grid>
@@ -219,27 +321,29 @@ export default function LeadDetailPage() {
               <Card>
                 <CardContent>
                   <Typography variant="subtitle2" sx={{ color: '#94a3b8', mb: 2, fontWeight: 600 }}>Metadados</Typography>
-                  <Box sx={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                  <Box sx={{ display: 'flex', gap: 3, flexWrap: 'wrap' }}>
                     {[
-                      { label: 'ID', value: lead.id },
+                      { label: 'ID', value: lead.id.slice(0, 12) + '…' },
+                      { label: 'Corretor', value: lead.agent_id },
                       { label: 'Criado em', value: formatDate(lead.created_at) },
-                      { label: 'Atualizado em', value: formatDate(lead.updated_at) },
-                      { label: 'Contatado', value: lead.contacted ? '✅ Sim' : '❌ Não' },
-                      { label: 'Convertido', value: lead.converted ? '✅ Sim' : '❌ Não' },
+                      { label: 'Atualizado', value: formatDate(lead.updated_at) },
+                      { label: 'Idioma', value: lead.locale },
                     ].map((m) => (
                       <Box key={m.label}>
                         <Typography variant="caption" sx={{ color: '#475569', display: 'block' }}>{m.label}</Typography>
-                        <Typography variant="body2" sx={{ color: '#94a3b8', fontWeight: 500, fontFamily: m.label === 'ID' ? 'monospace' : 'inherit', fontSize: m.label === 'ID' ? '0.72rem' : 'inherit' }}>
-                          {m.value}
+                        <Typography variant="body2" sx={{ color: '#94a3b8', fontWeight: 500, fontSize: '0.82rem' }}>
+                          {m.value ?? '—'}
                         </Typography>
                       </Box>
                     ))}
                   </Box>
-                  {lead.disqualification_reason && (
+                  {lead.property_url && (
                     <>
-                      <Divider sx={{ my: 2, borderColor: 'rgba(239,68,68,0.1)' }} />
-                      <Typography variant="caption" sx={{ color: '#64748b', display: 'block', mb: 0.5 }}>Motivo de desqualificação</Typography>
-                      <Typography variant="body2" sx={{ color: '#ef4444' }}>{lead.disqualification_reason}</Typography>
+                      <Divider sx={{ my: 1.5, borderColor: 'rgba(59,130,246,0.08)' }} />
+                      <Typography variant="caption" sx={{ color: '#64748b' }}>URL do imóvel: </Typography>
+                      <a href={lead.property_url} target="_blank" rel="noopener noreferrer" style={{ color: '#60a5fa', fontSize: '0.8rem', wordBreak: 'break-all' }}>
+                        {lead.property_url}
+                      </a>
                     </>
                   )}
                 </CardContent>
@@ -248,6 +352,14 @@ export default function LeadDetailPage() {
           </Grid>
         )}
       </Box>
+
+      <Snackbar
+        open={!!snack}
+        autoHideDuration={3000}
+        onClose={() => setSnack('')}
+        message={snack}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+      />
     </DashboardLayout>
   );
 }

@@ -1,78 +1,113 @@
-export type LeadTemperature = 'hot' | 'warm' | 'cold';
-export type LeadStatus =
-  | 'new'
-  | 'contacted'
-  | 'qualified'
-  | 'proposal'
-  | 'converted'
-  | 'lost'
-  | 'archived';
-export type LeadPriorityFlag =
-  | 'URGENT_CONTACT'
-  | 'NURTURE_SEQUENCE'
-  | 'LONG_NURTURE';
+// ─── Auth / User ────────────────────────────────────────────────────────────
 
-export interface Lead {
+export type UserRole = 'admin' | 'agent';
+
+export interface AgentProfile {
   id: string;
-  lead_name: string;
+  agent_code: string;
+  full_name: string;
+  email: string;
+  phone: string | null;
+  company: string | null;
+  license_number: string | null;
+  bio: string | null;
+  avatar_url: string | null;
+  theme: string;
+  custom_title: string | null;
+  custom_subtitle: string | null;
+  logo_url: string | null;
+  primary_color: string | null;
+  is_active: boolean;
+  role: UserRole;
+  auth_user_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+// ─── Form ────────────────────────────────────────────────────────────────────
+
+export interface FormOption {
+  value: string;
+  label: string;
+  score: number;
+  next_question_key: string | null;
+  emoji?: string;
+}
+
+export type QuestionType = 'single_choice' | 'text_input' | 'number_input';
+
+export interface FormQuestion {
+  id: string;
+  form_config_id: string;
+  question_key: string;
+  question_text: string;
+  question_subtext: string | null;
+  question_type: QuestionType;
+  is_required: boolean;
+  order_index: number;
+  options: FormOption[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NextStep {
+  title: string;
+  description: string;
+}
+
+export interface FormConfig {
+  id: string;
+  name: string;
+  description: string | null;
+  is_active: boolean;
+  qualified_threshold: number;
+  qualified_title: string;
+  qualified_message: string;
+  qualified_cta_label: string;
+  qualified_next_steps: NextStep[];
+  disqualified_title: string;
+  disqualified_message: string;
+  disqualified_next_steps: NextStep[];
+  created_at: string;
+  updated_at: string;
+  questions?: FormQuestion[];
+}
+
+// ─── Lead ────────────────────────────────────────────────────────────────────
+
+export type LeadStatus = 'new' | 'contacted' | 'converted' | 'lost';
+
+export interface LeadSubmission {
+  id: string;
+  agent_id: string;
+  agent_uuid: string | null;
+  property_url: string | null;
+  lead_name: string | null;
   lead_email: string | null;
   lead_phone: string | null;
-  lead_source: string | null;
-  lead_country: string | null;
-  lead_message: string | null;
-  lead_budget_raw: string | null;
-  lead_timeline_raw: string | null;
-  score: number | null;
-  temperature: LeadTemperature | null;
-  budget_detected: string | null;
-  urgency: string | null;
-  location_interest: string | null;
-  investment_type: string | null;
-  language: string | null;
-  ai_summary: string | null;
-  next_action: string | null;
-  disqualification_reason: string | null;
-  priority_flag: LeadPriorityFlag | null;
-  status: LeadStatus | null;
-  contacted: boolean | null;
-  converted: boolean | null;
+  answers: Record<string, string>;
+  score: number;
+  locale: string;
+  theme: string;
+  user_agent: string | null;
+  referrer: string | null;
+  form_config_id: string | null;
+  qualified: boolean | null;
+  status: LeadStatus;
   notes: string | null;
-  received_at: string | null;
-  created_at: string | null;
+  created_at: string;
   updated_at: string | null;
+  agent?: AgentProfile;
 }
 
-export interface LeadMetric {
-  id: number;
-  lead_id: string | null;
-  score: number | null;
-  temperature: string | null;
-  source: string | null;
-  country: string | null;
-  urgency: string | null;
-  investment_type: string | null;
-  language: string | null;
-  priority_flag: string | null;
-  created_at: string | null;
-}
-
-export interface LeadEvent {
-  id: number;
-  lead_id: string | null;
-  event_type: string;
-  old_value: string | null;
-  new_value: string | null;
-  notes: string | null;
-  created_at: string | null;
-}
+// ─── Dashboard ───────────────────────────────────────────────────────────────
 
 export interface DashboardStats {
   total: number;
-  hot: number;
-  warm: number;
-  cold: number;
-  converted: number;
+  qualified: number;
+  disqualified: number;
   avgScore: number;
   newToday: number;
-  urgentContact: number;
+  contacted: number;
+  converted: number;
 }
