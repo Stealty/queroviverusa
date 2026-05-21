@@ -1,17 +1,13 @@
 import { createClient } from '@/lib/supabase/browser';
 import type { LeadSubmission, LeadStatus, DashboardStats } from '@/types';
 
-function getClient() {
-  return createClient();
-}
-
 export async function getSubmissions(filters?: {
   agentId?: string;
   status?: LeadStatus;
   qualified?: boolean;
   search?: string;
 }): Promise<LeadSubmission[]> {
-  const supabase = getClient();
+  const supabase = createClient();
   let query = supabase
     .from('lead_submissions')
     .select('*')
@@ -32,7 +28,7 @@ export async function getSubmissions(filters?: {
 }
 
 export async function getSubmissionById(id: string): Promise<LeadSubmission | null> {
-  const supabase = getClient();
+  const supabase = createClient();
   const { data, error } = await supabase
     .from('lead_submissions')
     .select('*, agent:agents!lead_submissions_agent_uuid_fkey(*)')
@@ -47,7 +43,7 @@ export async function updateSubmissionStatus(
   status: LeadStatus,
   notes?: string
 ): Promise<void> {
-  const supabase = getClient();
+  const supabase = createClient();
   const update: Partial<LeadSubmission> & { updated_at: string } = {
     status,
     updated_at: new Date().toISOString(),
@@ -62,7 +58,7 @@ export async function updateSubmissionStatus(
 }
 
 export async function getDashboardStats(agentId?: string): Promise<DashboardStats> {
-  const supabase = getClient();
+  const supabase = createClient();
   let query = supabase.from('lead_submissions').select('score, qualified, status, created_at');
   if (agentId) query = query.eq('agent_id', agentId);
 
@@ -90,7 +86,7 @@ export async function getRecentSubmissions(
   limit = 10,
   agentId?: string
 ): Promise<LeadSubmission[]> {
-  const supabase = getClient();
+  const supabase = createClient();
   let query = supabase
     .from('lead_submissions')
     .select('*')
@@ -103,8 +99,8 @@ export async function getRecentSubmissions(
   return (data ?? []) as LeadSubmission[];
 }
 
-export async function getSubmissionsByStatus(agentId?: string) {
-  const supabase = getClient();
+export async function getSubmissionsByStatus(agentId?: string): Promise<Record<string, number>> {
+  const supabase = createClient();
   let query = supabase.from('lead_submissions').select('status');
   if (agentId) query = query.eq('agent_id', agentId);
   const { data } = await query;
@@ -116,40 +112,11 @@ export async function getSubmissionsByStatus(agentId?: string) {
 }
 
 export async function getSubmissionsByAgent(): Promise<{ agent_id: string; count: number }[]> {
-  const supabase = getClient();
+  const supabase = createClient();
   const { data } = await supabase.from('lead_submissions').select('agent_id');
   const map: Record<string, number> = {};
   (data ?? []).forEach((r: { agent_id: string }) => {
     map[r.agent_id] = (map[r.agent_id] ?? 0) + 1;
   });
   return Object.entries(map).map(([agent_id, count]) => ({ agent_id, count }));
-}
-
-export async function insertSubmission(payload: {
-  agent_id: string;
-  agent_uuid?: string;
-  property_url?: string;
-  lead_name?: string;
-  lead_email?: string;
-  lead_phone?: string;
-  answers: Record<string, string>;
-  score: number;
-  qualified: boolean;
-  form_config_id?: string;
-  locale?: string;
-  user_agent?: string;
-  referrer?: string;
-}): Promise<LeadSubmission> {
-  const supabase = getClient();
-  const { data, error } = await supabase
-    .from('lead_submissions')
-    .insert({
-      ...payload,
-      status: 'new',
-      created_at: new Date().toISOString(),
-    })
-    .select()
-    .single();
-  if (error) throw error;
-  return data as LeadSubmission;
 }

@@ -80,18 +80,27 @@ export default function LeadDetailPage() {
 
   useEffect(() => {
     if (!params.id) return;
-    getSubmissionById(params.id as string).then(async (data) => {
-      if (data) {
+    let cancelled = false;
+    (async () => {
+      try {
+        const data = await getSubmissionById(params.id as string);
+        if (cancelled || !data) return;
         setLead(data);
         setStatus(data.status);
         setNotes(data.notes ?? '');
         if (data.form_config_id) {
           const config = await getFormConfigById(data.form_config_id);
-          setFormConfig(config);
+          if (!cancelled) setFormConfig(config);
         }
+      } catch (err) {
+        console.error('Lead detail load error', err);
+      } finally {
+        if (!cancelled) setLoading(false);
       }
-      setLoading(false);
-    });
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [params.id]);
 
   const handleSave = async () => {

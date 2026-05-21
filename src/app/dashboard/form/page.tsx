@@ -154,21 +154,55 @@ function QuestionEditorDialog({ open, question, formConfigId, questionKeys, onCl
               <Typography variant="caption" sx={{ color: '#475569' }}>Nenhuma opção. Clique em &quot;Adicionar opção&quot;.</Typography>
             )}
             {(q.options ?? []).map((opt, idx) => (
-              <Box key={idx} sx={{ display: 'flex', gap: 1, mb: 1, alignItems: 'flex-start', p: 1.5, backgroundColor: 'rgba(59,130,246,0.04)', borderRadius: 1.5, border: '1px solid rgba(59,130,246,0.1)' }}>
-                <TextField size="small" label="Emoji" value={opt.emoji ?? ''} onChange={(e) => updateOption(idx, 'emoji', e.target.value)} sx={{ width: 70 }} />
-                <TextField size="small" label="Label *" value={opt.label} onChange={(e) => updateOption(idx, 'label', e.target.value)} sx={{ flex: 2 }} />
-                <TextField size="small" label="Valor" value={opt.value} onChange={(e) => updateOption(idx, 'value', e.target.value)} sx={{ flex: 1 }} />
-                <TextField size="small" label="Score" type="number" value={opt.score} onChange={(e) => updateOption(idx, 'score', Number(e.target.value))} sx={{ width: 75 }} />
-                <TextField
-                  select size="small" label="Próxima" value={opt.next_question_key ?? 'null'}
-                  onChange={(e) => updateOption(idx, 'next_question_key', e.target.value === 'null' ? null : e.target.value)}
-                  sx={{ flex: 1 }}
-                >
-                  {routingOptions.map((r) => <MenuItem key={r.value} value={r.value}>{r.label}</MenuItem>)}
-                </TextField>
-                <IconButton size="small" onClick={() => removeOption(idx)} sx={{ color: '#ef4444', mt: 0.25 }}>
-                  <DeleteIcon fontSize="small" />
-                </IconButton>
+              <Box key={idx} sx={{ display: 'flex', flexDirection: 'column', gap: 1, mb: 1.5, p: 1.5, backgroundColor: 'rgba(59,130,246,0.04)', borderRadius: 1.5, border: '1px solid rgba(59,130,246,0.1)' }}>
+                <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }}>
+                  <TextField size="small" label="Emoji" value={opt.emoji ?? ''} onChange={(e) => updateOption(idx, 'emoji', e.target.value)} sx={{ width: 70 }} />
+                  <TextField size="small" label="Label *" value={opt.label} onChange={(e) => updateOption(idx, 'label', e.target.value)} sx={{ flex: 2 }} />
+                  <TextField size="small" label="Valor" value={opt.value} onChange={(e) => updateOption(idx, 'value', e.target.value)} sx={{ flex: 1 }} />
+                  <TextField size="small" label="Score" type="number" value={opt.score} onChange={(e) => updateOption(idx, 'score', Number(e.target.value))} sx={{ width: 75 }} />
+                  <TextField
+                    select size="small" label="Próxima" value={opt.next_question_key ?? 'null'}
+                    onChange={(e) => updateOption(idx, 'next_question_key', e.target.value === 'null' ? null : e.target.value)}
+                    sx={{ flex: 1 }}
+                  >
+                    {routingOptions.map((r) => <MenuItem key={r.value} value={r.value}>{r.label}</MenuItem>)}
+                  </TextField>
+                  <IconButton size="small" onClick={() => removeOption(idx)} sx={{ color: '#ef4444', mt: 0.25 }}>
+                    <DeleteIcon fontSize="small" />
+                  </IconButton>
+                </Box>
+                <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start', pl: 0.5 }}>
+                  <TextField
+                    select size="small" label="Feedback"
+                    value={opt.feedback_type ?? 'none'}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      updateOption(idx, 'feedback_type', v === 'none' ? null : v);
+                    }}
+                    sx={{ width: 140 }}
+                    helperText="Mensagem após selecionar"
+                  >
+                    <MenuItem value="none">Sem feedback</MenuItem>
+                    <MenuItem value="success">✅ Sucesso</MenuItem>
+                    <MenuItem value="warning">⚠️ Atenção</MenuItem>
+                    <MenuItem value="error">❗ Falha</MenuItem>
+                  </TextField>
+                  <TextField
+                    size="small" label="Título do feedback"
+                    value={opt.feedback_title ?? ''}
+                    onChange={(e) => updateOption(idx, 'feedback_title', e.target.value || null)}
+                    disabled={!opt.feedback_type}
+                    sx={{ flex: 1 }}
+                  />
+                  <TextField
+                    size="small" label="Mensagem do feedback"
+                    value={opt.feedback_message ?? ''}
+                    onChange={(e) => updateOption(idx, 'feedback_message', e.target.value || null)}
+                    disabled={!opt.feedback_type}
+                    multiline maxRows={3}
+                    sx={{ flex: 2 }}
+                  />
+                </Box>
               </Box>
             ))}
           </Box>
@@ -224,7 +258,7 @@ function NextStepsEditor({ steps, onChange }: { steps: NextStep[]; onChange: (st
 
 export default function FormBuilderPage() {
   const router = useRouter();
-  const { profile } = useAuth();
+  const { profile, loading: authLoading } = useAuth();
   const isAdmin = profile?.role === 'admin';
 
   const [formConfig, setFormConfig] = useState<FormConfig | null>(null);
@@ -239,18 +273,27 @@ export default function FormBuilderPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const config = await getActiveFormConfig();
-    if (config) {
-      setFormConfig(config);
-      setQuestions(config.questions ?? []);
+    try {
+      const config = await getActiveFormConfig();
+      if (config) {
+        setFormConfig(config);
+        setQuestions(config.questions ?? []);
+      }
+    } catch (err) {
+      console.error('Form load error', err);
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   }, []);
 
   useEffect(() => {
-    if (!isAdmin && !loading) router.push('/dashboard');
+    if (authLoading) return;
+    if (!isAdmin) {
+      router.push('/dashboard');
+      return;
+    }
     load();
-  }, [isAdmin, load, loading, router]);
+  }, [authLoading, isAdmin, load, router]);
 
   const handleSaveConfig = async () => {
     if (!formConfig) return;
@@ -498,8 +541,7 @@ export default function FormBuilderPage() {
                   <Typography variant="subtitle2" sx={{ color: '#ef4444', fontWeight: 600 }}>Lead Desqualificado</Typography>
                 </Box>
                 <TextField fullWidth size="small" label="Título" value={formConfig.disqualified_title} onChange={(e) => setFormConfig({ ...formConfig, disqualified_title: e.target.value })} sx={{ mb: 1.5 }} />
-                <TextField fullWidth multiline rows={3} size="small" label="Mensagem" value={formConfig.disqualified_message} onChange={(e) => setFormConfig({ ...formConfig, disqualified_message: e.target.value })} sx={{ mb: 1.5 }} />
-                <TextField fullWidth size="small" label="Label do botão CTA" value={formConfig.disqualified_title} onChange={() => {}} disabled sx={{ mb: 2 }} />
+                <TextField fullWidth multiline rows={3} size="small" label="Mensagem" value={formConfig.disqualified_message} onChange={(e) => setFormConfig({ ...formConfig, disqualified_message: e.target.value })} sx={{ mb: 2 }} />
                 <Divider sx={{ mb: 2, borderColor: 'rgba(239,68,68,0.15)' }} />
                 <Typography variant="caption" sx={{ color: '#64748b', display: 'block', mb: 1, fontWeight: 600 }}>PRÓXIMOS PASSOS</Typography>
                 <NextStepsEditor

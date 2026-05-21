@@ -121,7 +121,7 @@ function CreateAgentDialog({ open, onClose, onCreated }: CreateDialogProps) {
 
 export default function AgentsPage() {
   const router = useRouter();
-  const { profile } = useAuth();
+  const { profile, loading: authLoading } = useAuth();
   const isAdmin = profile?.role === 'admin';
 
   const [agents, setAgents] = useState<AgentProfile[]>([]);
@@ -131,15 +131,24 @@ export default function AgentsPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const data = await getAgents();
-    setAgents(data);
-    setLoading(false);
+    try {
+      const data = await getAgents();
+      setAgents(data);
+    } catch (err) {
+      console.error('Agents load error', err);
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
-    if (!isAdmin && !loading) router.push('/dashboard');
+    if (authLoading) return;
+    if (!isAdmin) {
+      router.push('/dashboard');
+      return;
+    }
     load();
-  }, [isAdmin, load, loading, router]);
+  }, [authLoading, isAdmin, load, router]);
 
   const handleToggleStatus = async (agent: AgentProfile) => {
     await toggleAgentStatus(agent.id, !agent.is_active);

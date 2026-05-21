@@ -2,6 +2,8 @@ import { createClient } from '@/lib/supabase/server';
 import type { FormConfig, FormQuestion, AgentProfile } from '@/types';
 import { FormClient } from './FormClient';
 
+export const dynamic = 'force-dynamic';
+
 export default async function FormularioPage({
   searchParams,
 }: {
@@ -10,33 +12,32 @@ export default async function FormularioPage({
   const { agent: agentCode, imovel: propertyUrl } = await searchParams;
   const supabase = await createClient();
 
-  // Load active form with questions
-  const { data: rawConfig } = await supabase
-    .from('form_configs')
-    .select('*, questions:form_questions(*)')
-    .eq('is_active', true)
-    .single();
+  const [{ data: rawConfig }, agentResult] = await Promise.all([
+    supabase
+      .from('form_configs')
+      .select('*, questions:form_questions(*)')
+      .eq('is_active', true)
+      .maybeSingle(),
+    agentCode
+      ? supabase
+          .from('agents')
+          .select('*')
+          .eq('agent_code', agentCode.toUpperCase())
+          .eq('is_active', true)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+  ]);
 
-  const formConfig = rawConfig
-    ? ({
-        ...rawConfig,
+  const formConfig: FormConfig | null = rawConfig
+    ? {
+        ...(rawConfig as FormConfig),
         questions: ((rawConfig.questions ?? []) as FormQuestion[]).sort(
           (a, b) => a.order_index - b.order_index
         ),
-      } as FormConfig)
+      }
     : null;
 
-  // Load agent info
-  let agent: AgentProfile | null = null;
-  if (agentCode) {
-    const { data } = await supabase
-      .from('agents')
-      .select('*')
-      .eq('agent_code', agentCode.toUpperCase())
-      .eq('is_active', true)
-      .single();
-    agent = data as AgentProfile | null;
-  }
+  const agent = (agentResult.data as AgentProfile | null) ?? null;
 
   if (!formConfig) {
     return (

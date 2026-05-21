@@ -1,7 +1,6 @@
 'use client';
 
-import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useState, useTransition } from 'react';
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import CardContent from '@mui/material/CardContent';
@@ -10,30 +9,23 @@ import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
 import Alert from '@mui/material/Alert';
 import CircularProgress from '@mui/material/CircularProgress';
-import { createClient } from '@/lib/supabase/browser';
+import { signInAction } from '../actions';
 
 export default function LoginPage() {
-  const router = useRouter();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [pending, startTransition] = useTransition();
 
-  const handleLogin = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setLoading(true);
     setError('');
+    const formData = new FormData(e.currentTarget);
 
-    const supabase = createClient();
-    const { error: authError } = await supabase.auth.signInWithPassword({ email, password });
-
-    if (authError) {
-      setError('E-mail ou senha incorretos.');
-      setLoading(false);
-    } else {
-      router.push('/dashboard');
-      router.refresh();
-    }
+    startTransition(async () => {
+      const result = await signInAction(formData);
+      // If the action succeeded it redirected (this line never runs).
+      // If it failed, it returned { error }.
+      if (result?.error) setError(result.error);
+    });
   };
 
   return (
@@ -43,7 +35,8 @@ export default function LoginPage() {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        background: 'radial-gradient(ellipse at 20% 50%, rgba(29,78,216,0.15) 0%, transparent 60%), radial-gradient(ellipse at 80% 20%, rgba(59,130,246,0.1) 0%, transparent 50%), #080c18',
+        background:
+          'radial-gradient(ellipse at 20% 50%, rgba(29,78,216,0.15) 0%, transparent 60%), radial-gradient(ellipse at 80% 20%, rgba(59,130,246,0.1) 0%, transparent 50%), #080c18',
         p: 2,
       }}
     >
@@ -57,7 +50,6 @@ export default function LoginPage() {
         }}
       >
         <CardContent sx={{ p: 4 }}>
-          {/* Header */}
           <Box sx={{ textAlign: 'center', mb: 4 }}>
             <Box
               sx={{
@@ -79,20 +71,32 @@ export default function LoginPage() {
           </Box>
 
           {error && (
-            <Alert severity="error" sx={{ mb: 2, backgroundColor: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.3)', color: '#fca5a5' }}>
+            <Alert
+              severity="error"
+              sx={{
+                mb: 2,
+                backgroundColor: 'rgba(239,68,68,0.1)',
+                border: '1px solid rgba(239,68,68,0.3)',
+                color: '#fca5a5',
+              }}
+            >
               {error}
             </Alert>
           )}
 
-          <Box component="form" onSubmit={handleLogin} sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <Box
+            component="form"
+            onSubmit={handleSubmit}
+            sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}
+          >
             <TextField
+              name="email"
               label="E-mail"
               type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
               required
               fullWidth
               autoComplete="email"
+              disabled={pending}
               sx={{
                 '& .MuiOutlinedInput-root': {
                   backgroundColor: 'rgba(59,130,246,0.05)',
@@ -106,13 +110,13 @@ export default function LoginPage() {
               }}
             />
             <TextField
+              name="password"
               label="Senha"
               type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
               required
               fullWidth
               autoComplete="current-password"
+              disabled={pending}
               sx={{
                 '& .MuiOutlinedInput-root': {
                   backgroundColor: 'rgba(59,130,246,0.05)',
@@ -129,17 +133,23 @@ export default function LoginPage() {
               type="submit"
               variant="contained"
               fullWidth
-              disabled={loading}
+              disabled={pending}
               sx={{
                 mt: 1, py: 1.5,
                 background: 'linear-gradient(135deg, #1d4ed8, #3b82f6)',
                 fontWeight: 700, fontSize: '0.95rem',
                 boxShadow: '0 4px 16px rgba(59,130,246,0.3)',
-                '&:hover': { background: 'linear-gradient(135deg, #1e40af, #2563eb)', boxShadow: '0 8px 24px rgba(59,130,246,0.4)' },
-                '&:disabled': { background: 'rgba(59,130,246,0.3)', color: 'rgba(255,255,255,0.5)' },
+                '&:hover': {
+                  background: 'linear-gradient(135deg, #1e40af, #2563eb)',
+                  boxShadow: '0 8px 24px rgba(59,130,246,0.4)',
+                },
+                '&:disabled': {
+                  background: 'rgba(59,130,246,0.3)',
+                  color: 'rgba(255,255,255,0.5)',
+                },
               }}
             >
-              {loading ? <CircularProgress size={20} sx={{ color: 'white' }} /> : 'Entrar'}
+              {pending ? <CircularProgress size={20} sx={{ color: 'white' }} /> : 'Entrar'}
             </Button>
           </Box>
         </CardContent>

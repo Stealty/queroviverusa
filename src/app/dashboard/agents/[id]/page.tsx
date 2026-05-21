@@ -46,20 +46,29 @@ export default function AgentDetailPage() {
 
   useEffect(() => {
     if (!params.id) return;
-    Promise.all([
-      getAgentById(params.id as string),
-    ]).then(([agentData]) => {
-      if (agentData) {
+    let cancelled = false;
+    (async () => {
+      try {
+        const agentData = await getAgentById(params.id as string);
+        if (cancelled || !agentData) return;
         setAgent(agentData);
         setFullName(agentData.full_name);
         setPhone(agentData.phone ?? '');
         setCompany(agentData.company ?? '');
         setLicenseNumber(agentData.license_number ?? '');
 
-        getDashboardStats(agentData.agent_code).then(setStats);
+        getDashboardStats(agentData.agent_code)
+          .then((s) => { if (!cancelled) setStats(s); })
+          .catch((err) => console.error('Agent stats error', err));
+      } catch (err) {
+        console.error('Agent detail load error', err);
+      } finally {
+        if (!cancelled) setLoading(false);
       }
-      setLoading(false);
-    });
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [params.id]);
 
   const handleSave = async () => {

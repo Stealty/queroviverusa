@@ -1,12 +1,18 @@
 'use client';
 
 import React, { useState, useCallback, useMemo } from 'react';
-import type { FormConfig, FormQuestion, FormOption, AgentProfile } from '@/types';
-import { insertSubmission } from '@/services/submissionService';
+import type {
+  FormConfig,
+  FormQuestion,
+  FormOption,
+  AgentProfile,
+  FeedbackType,
+} from '@/types';
+import { submitLeadAction } from './actions';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
-type Step = 'welcome' | 'contact' | 'question' | 'result';
+type Step = 'welcome' | 'contact' | 'question' | 'feedback' | 'result';
 
 interface ContactInfo {
   name: string;
@@ -56,6 +62,11 @@ function getNextQuestionKey(
 
   const idx = sortedQuestions.findIndex((q) => q.question_key === currentKey);
   return sortedQuestions[idx + 1]?.question_key ?? null;
+}
+
+function hasFeedback(option: FormOption | undefined): boolean {
+  if (!option) return false;
+  return Boolean(option.feedback_type && (option.feedback_message?.trim() || option.feedback_title?.trim()));
 }
 
 // ─── Sub-components ──────────────────────────────────────────────────────────
@@ -431,16 +442,20 @@ function QuestionStep({
   currentIndex,
   total,
   selectedValue,
-  onAnswer,
+  onSelect,
+  onSubmit,
   onBack,
 }: {
   question: FormQuestion;
   currentIndex: number;
   total: number;
   selectedValue: string | null;
-  onAnswer: (value: string) => void;
+  onSelect: (value: string) => void;
+  onSubmit: () => void;
   onBack: () => void;
 }) {
+  const canSubmit = selectedValue !== null;
+
   return (
     <div>
       <ProgressBar current={currentIndex + 1} total={total} />
@@ -454,16 +469,151 @@ function QuestionStep({
         </p>
       )}
 
-      <div style={{ marginBottom: '1.5rem' }}>
+      <div style={{ marginBottom: '1.25rem' }}>
         {question.options.map((option) => (
           <OptionButton
             key={option.value}
             option={option}
             selected={selectedValue === option.value}
-            onClick={() => onAnswer(option.value)}
+            onClick={() => onSelect(option.value)}
           />
         ))}
       </div>
+
+      <button
+        onClick={onSubmit}
+        disabled={!canSubmit}
+        style={{
+          width: '100%',
+          padding: '0.875rem',
+          fontSize: '1rem',
+          fontWeight: 600,
+          color: '#ffffff',
+          background: canSubmit ? 'linear-gradient(135deg, #1d4ed8, #2563eb)' : '#94a3b8',
+          border: 'none',
+          borderRadius: '12px',
+          cursor: canSubmit ? 'pointer' : 'not-allowed',
+          marginBottom: '0.75rem',
+          transition: 'background 0.2s',
+          boxShadow: canSubmit ? '0 4px 14px rgba(37,99,235,0.3)' : 'none',
+        }}
+      >
+        Continuar →
+      </button>
+
+      <button
+        onClick={onBack}
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '0.4rem',
+          padding: '0.5rem 0.75rem',
+          fontSize: '0.875rem',
+          color: '#64748b',
+          background: 'none',
+          border: 'none',
+          cursor: 'pointer',
+          borderRadius: '8px',
+        }}
+      >
+        ← Pergunta anterior
+      </button>
+    </div>
+  );
+}
+
+const FEEDBACK_THEME: Record<FeedbackType, {
+  bg: string;
+  border: string;
+  accent: string;
+  icon: string;
+  defaultTitle: string;
+}> = {
+  success: {
+    bg: '#f0fdf4',
+    border: '#bbf7d0',
+    accent: '#16a34a',
+    icon: '🎉',
+    defaultTitle: 'Parabéns!',
+  },
+  warning: {
+    bg: '#fffbeb',
+    border: '#fde68a',
+    accent: '#d97706',
+    icon: '⚠️',
+    defaultTitle: 'Atenção',
+  },
+  error: {
+    bg: '#fef2f2',
+    border: '#fecaca',
+    accent: '#dc2626',
+    icon: '❗',
+    defaultTitle: 'Precisa de atenção',
+  },
+};
+
+function FeedbackStep({
+  option,
+  onSubmit,
+  onBack,
+}: {
+  option: FormOption;
+  onSubmit: () => void;
+  onBack: () => void;
+}) {
+  const type = (option.feedback_type ?? 'success') as FeedbackType;
+  const theme = FEEDBACK_THEME[type];
+  const title = option.feedback_title?.trim() || theme.defaultTitle;
+  const message = option.feedback_message ?? '';
+
+  return (
+    <div>
+      <div
+        style={{
+          backgroundColor: theme.bg,
+          border: `2px solid ${theme.border}`,
+          borderRadius: '16px',
+          padding: '1.75rem 1.5rem',
+          marginBottom: '1.5rem',
+          textAlign: 'center',
+        }}
+      >
+        <div style={{ fontSize: '3rem', marginBottom: '0.75rem' }}>{theme.icon}</div>
+        <h3
+          style={{
+            color: theme.accent,
+            fontWeight: 700,
+            fontSize: '1.25rem',
+            marginBottom: '0.5rem',
+          }}
+        >
+          {title}
+        </h3>
+        {message && (
+          <p style={{ color: '#334155', fontSize: '0.97rem', lineHeight: 1.6 }}>
+            {message}
+          </p>
+        )}
+      </div>
+
+      <button
+        onClick={onSubmit}
+        style={{
+          width: '100%',
+          padding: '0.875rem',
+          fontSize: '1rem',
+          fontWeight: 600,
+          color: '#ffffff',
+          background: 'linear-gradient(135deg, #1d4ed8, #2563eb)',
+          border: 'none',
+          borderRadius: '12px',
+          cursor: 'pointer',
+          marginBottom: '0.75rem',
+          boxShadow: '0 4px 14px rgba(37,99,235,0.3)',
+        }}
+      >
+        Continuar →
+      </button>
 
       <button
         onClick={onBack}
@@ -703,6 +853,8 @@ export function FormClient({ formConfig, agent, agentCode, propertyUrl }: Props)
   const [finalScore, setFinalScore] = useState(0);
   const [qualified, setQualified] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [pendingFeedbackOption, setPendingFeedbackOption] = useState<FormOption | null>(null);
 
   const currentQuestion = sortedQuestions.find((q) => q.question_key === currentQuestionKey) ?? null;
   const currentIndex = sortedQuestions.findIndex((q) => q.question_key === currentQuestionKey);
@@ -711,64 +863,97 @@ export function FormClient({ formConfig, agent, agentCode, propertyUrl }: Props)
     setContact((prev) => ({ ...prev, [field]: value }));
   }, []);
 
-  const handleAnswer = useCallback(
+  const handleSelectOption = useCallback(
     (value: string) => {
       if (!currentQuestionKey) return;
+      setAnswers((prev) => ({ ...prev, [currentQuestionKey]: value }));
+    },
+    [currentQuestionKey]
+  );
 
-      const newAnswers = { ...answers, [currentQuestionKey]: value };
-      const newAnsweredKeys = answeredKeys.includes(currentQuestionKey)
-        ? answeredKeys
-        : [...answeredKeys, currentQuestionKey];
+  const finishForm = useCallback(
+    async (finalAnswers: Record<string, string>, finalKeys: string[]) => {
+      const score = calcNormalizedScore(finalAnswers, finalKeys, sortedQuestions);
+      const isQualified = score >= formConfig.qualified_threshold;
+      setFinalScore(score);
+      setQualified(isQualified);
+      setStep('result');
 
-      setAnswers(newAnswers);
-      setAnsweredKeys(newAnsweredKeys);
-
-      const nextKey = getNextQuestionKey(currentQuestionKey, value, sortedQuestions);
-
-      if (nextKey) {
-        setQuestionHistory((prev) => [...prev, currentQuestionKey]);
-        setCurrentQuestionKey(nextKey);
-      } else {
-        // End of questions — calculate score and submit
-        const score = calcNormalizedScore(newAnswers, newAnsweredKeys, sortedQuestions);
-        const isQualified = score >= formConfig.qualified_threshold;
-        setFinalScore(score);
-        setQualified(isQualified);
-        setStep('result');
-
-        // Submit async (don't block UX)
-        setSubmitting(true);
-        insertSubmission({
-          agent_id: agentCode ?? 'unknown',
-          property_url: propertyUrl ?? undefined,
-          lead_name: contact.name || undefined,
-          lead_email: contact.email || undefined,
-          lead_phone: contact.phone || undefined,
-          answers: newAnswers,
+      setSubmitting(true);
+      setSubmitError(null);
+      try {
+        const result = await submitLeadAction({
+          agent_code: agentCode,
+          property_url: propertyUrl,
+          lead_name: contact.name || null,
+          lead_email: contact.email || null,
+          lead_phone: contact.phone || null,
+          answers: finalAnswers,
           score,
           qualified: isQualified,
           form_config_id: formConfig.id,
-          locale: navigator.language,
-          user_agent: navigator.userAgent,
-          referrer: document.referrer || undefined,
-        })
-          .catch((err) => console.error('Submit error:', err))
-          .finally(() => setSubmitting(false));
+          locale: typeof navigator !== 'undefined' ? navigator.language : 'pt-BR',
+          user_agent: typeof navigator !== 'undefined' ? navigator.userAgent : null,
+          referrer: typeof document !== 'undefined' ? document.referrer || null : null,
+        });
+        if (!result.success) {
+          setSubmitError(result.error ?? 'Não foi possível salvar sua resposta.');
+        }
+      } catch (err) {
+        setSubmitError((err as Error).message);
+      } finally {
+        setSubmitting(false);
       }
     },
-    [
-      answers,
-      answeredKeys,
-      currentQuestionKey,
-      sortedQuestions,
-      formConfig,
-      agentCode,
-      propertyUrl,
-      contact,
-    ]
+    [sortedQuestions, formConfig, agentCode, propertyUrl, contact]
   );
 
+  const advanceToNextQuestion = useCallback(
+    (fromKey: string, selectedValue: string) => {
+      const nextKey = getNextQuestionKey(fromKey, selectedValue, sortedQuestions);
+      const newAnsweredKeys = answeredKeys.includes(fromKey) ? answeredKeys : [...answeredKeys, fromKey];
+      setAnsweredKeys(newAnsweredKeys);
+
+      if (nextKey) {
+        setQuestionHistory((prev) => [...prev, fromKey]);
+        setCurrentQuestionKey(nextKey);
+        setStep('question');
+      } else {
+        void finishForm(answers, newAnsweredKeys);
+      }
+    },
+    [sortedQuestions, answeredKeys, answers, finishForm]
+  );
+
+  const handleQuestionSubmit = useCallback(() => {
+    if (!currentQuestionKey || !currentQuestion) return;
+    const selectedValue = answers[currentQuestionKey];
+    if (!selectedValue) return;
+
+    const selectedOption = currentQuestion.options.find((o) => o.value === selectedValue);
+    if (hasFeedback(selectedOption)) {
+      setPendingFeedbackOption(selectedOption!);
+      setStep('feedback');
+      return;
+    }
+
+    advanceToNextQuestion(currentQuestionKey, selectedValue);
+  }, [currentQuestionKey, currentQuestion, answers, advanceToNextQuestion]);
+
+  const handleFeedbackSubmit = useCallback(() => {
+    if (!currentQuestionKey) return;
+    const selectedValue = answers[currentQuestionKey];
+    if (!selectedValue) return;
+    setPendingFeedbackOption(null);
+    advanceToNextQuestion(currentQuestionKey, selectedValue);
+  }, [currentQuestionKey, answers, advanceToNextQuestion]);
+
   const handleBack = useCallback(() => {
+    if (step === 'feedback') {
+      setPendingFeedbackOption(null);
+      setStep('question');
+      return;
+    }
     if (step === 'question') {
       if (questionHistory.length === 0) {
         setStep('contact');
@@ -795,6 +980,8 @@ export function FormClient({ formConfig, agent, agentCode, propertyUrl }: Props)
     setAnsweredKeys([]);
     setCurrentQuestionKey(sortedQuestions[0]?.question_key ?? null);
     setQuestionHistory([]);
+    setPendingFeedbackOption(null);
+    setSubmitError(null);
   }, [sortedQuestions]);
 
   return (
@@ -839,6 +1026,11 @@ export function FormClient({ formConfig, agent, agentCode, propertyUrl }: Props)
               Salvando...
             </span>
           )}
+          {submitError && !submitting && (
+            <span style={{ marginLeft: 'auto', fontSize: '0.75rem', color: '#dc2626' }}>
+              Erro ao salvar
+            </span>
+          )}
         </div>
 
         {step === 'welcome' && (
@@ -865,7 +1057,16 @@ export function FormClient({ formConfig, agent, agentCode, propertyUrl }: Props)
             currentIndex={currentIndex}
             total={sortedQuestions.length}
             selectedValue={answers[currentQuestion.question_key] ?? null}
-            onAnswer={handleAnswer}
+            onSelect={handleSelectOption}
+            onSubmit={handleQuestionSubmit}
+            onBack={handleBack}
+          />
+        )}
+
+        {step === 'feedback' && pendingFeedbackOption && (
+          <FeedbackStep
+            option={pendingFeedbackOption}
+            onSubmit={handleFeedbackSubmit}
             onBack={handleBack}
           />
         )}

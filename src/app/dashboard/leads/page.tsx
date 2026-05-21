@@ -41,8 +41,9 @@ const QUAL_OPTIONS = [
 ];
 
 export default function LeadsPage() {
-  const { profile } = useAuth();
+  const { profile, loading: authLoading } = useAuth();
   const isAdmin = profile?.role === 'admin';
+  const agentCode = profile?.agent_code;
 
   const [leads, setLeads] = useState<LeadSubmission[]>([]);
   const [loading, setLoading] = useState(true);
@@ -51,25 +52,31 @@ export default function LeadsPage() {
   const [qualFilter, setQualFilter] = useState('');
 
   const load = useCallback(async () => {
-    if (!profile) return;
+    if (!agentCode) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const data = await getSubmissions({
-        agentId: isAdmin ? undefined : profile.agent_code,
+        agentId: isAdmin ? undefined : agentCode,
         status: statusFilter ? (statusFilter as LeadStatus) : undefined,
         qualified: qualFilter === 'true' ? true : qualFilter === 'false' ? false : undefined,
         search: search || undefined,
       });
       setLeads(data);
+    } catch (err) {
+      console.error('Leads load error', err);
     } finally {
       setLoading(false);
     }
-  }, [profile, isAdmin, statusFilter, qualFilter, search]);
+  }, [agentCode, isAdmin, statusFilter, qualFilter, search]);
 
   useEffect(() => {
+    if (authLoading) return;
     const t = setTimeout(() => load(), 250);
     return () => clearTimeout(t);
-  }, [load]);
+  }, [authLoading, load]);
 
   return (
     <DashboardLayout title="Leads" subtitle={isAdmin ? 'Todos os leads do sistema' : 'Seus leads'}>

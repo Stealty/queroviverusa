@@ -45,8 +45,9 @@ const STATUS_COLORS: Record<string, string> = {
 };
 
 export default function DashboardPage() {
-  const { profile } = useAuth();
+  const { profile, loading: authLoading } = useAuth();
   const isAdmin = profile?.role === 'admin';
+  const agentCode = profile?.agent_code;
 
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [statusData, setStatusData] = useState<{ name: string; value: number; color: string }[]>([]);
@@ -56,10 +57,13 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
-    if (!profile) return;
+    if (!agentCode) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
-      const agentFilter = isAdmin ? undefined : profile.agent_code;
+      const agentFilter = isAdmin ? undefined : agentCode;
 
       const [s, statusRaw, recent, agentRaw] = await Promise.all([
         getDashboardStats(agentFilter),
@@ -82,12 +86,17 @@ export default function DashboardPage() {
       ].filter((d) => d.value > 0));
       setAgentData(agentRaw.sort((a, b) => b.count - a.count).slice(0, 5));
       setRecentLeads(recent);
+    } catch (err) {
+      console.error('Dashboard load error', err);
     } finally {
       setLoading(false);
     }
-  }, [profile, isAdmin]);
+  }, [agentCode, isAdmin]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if (authLoading) return;
+    load();
+  }, [authLoading, load]);
 
   const conversionRate = stats && stats.total > 0
     ? Math.round((stats.converted / stats.total) * 100) : 0;

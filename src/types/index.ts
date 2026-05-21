@@ -26,12 +26,17 @@ export interface AgentProfile {
 
 // ─── Form ────────────────────────────────────────────────────────────────────
 
+export type FeedbackType = 'success' | 'warning' | 'error';
+
 export interface FormOption {
   value: string;
   label: string;
   score: number;
   next_question_key: string | null;
   emoji?: string;
+  feedback_type?: FeedbackType | null;
+  feedback_title?: string | null;
+  feedback_message?: string | null;
 }
 
 export type QuestionType = 'single_choice' | 'text_input' | 'number_input';
